@@ -21,6 +21,7 @@ go get github.com/FelipeGaher/devlake-go@latest
 | `oapi` | OpenAPI request-validation middleware (kin-openapi) + `Lint` for a CI spec check. |
 | `sqid` | Opaque Sqids encoding of int64 database ids for the API surface. |
 | `pgxutil` | pgx pool `Connect` (optional per-connection `statement_timeout`), `DBTX`, `WithTx`, unique-violation helpers. |
+| `migrate` | Applies embedded, numbered SQL migration files once each: tracking table with checksums, one transaction per file, stop on first error, advisory lock against concurrent runs, `-- migrate:no-transaction` files, one-time baseline of an untracked schema. |
 | `webpush` | Batch Web Push send with Urgency High + 1h TTL, dead-subscription callback, access logging. |
 | `mdsafety` | Write-time validation that Markdown sticks to a safe subset (no raw HTML, https/mailto links, https images, bounded nesting). |
 | `kcadmin` | Dev-tooling Keycloak client: seed users through the Admin API, get user tokens through the password grant. |
@@ -57,6 +58,43 @@ r.Group(func(r chi.Router) {
 **Always set the `azp` allow-list.** Applications sharing a realm all get
 tokens with the same issuer and signing keys, so without it a token minted
 for one application's client is accepted by every other application.
+
+## Running migrations
+
+Keep numbered `.sql` files (`001_init.up.sql`, `002_add_index.up.sql`, …;
+`.down.sql` files are ignored) in a directory with a tiny embedding package:
+
+```go
+// migrations/embed.go
+package migrations
+
+import "embed"
+
+//go:embed *.sql
+var FS embed.FS
+```
+
+Apply them from the app, typically both as a `migrate` subcommand (run by the
+deploy before the new version replaces the old one, so a failing migration
+stops the deploy) and at startup (so local runs always have the current
+schema):
+
+```go
+res, err := migrate.Up(ctx, pool, migrations.FS, migrate.Options{
+    // Only for a database whose schema existed before it was tracked:
+    // if the tracking table is empty and "users" exists, record files
+    // 001..026 as applied without running them.
+    Baseline: &migrate.Baseline{IfTableExists: "users", Through: 26},
+})
+```
+
+Each file runs in its own transaction together with its tracking row; the
+first failure stops the run and leaves that file unapplied. A file whose first
+line is `-- migrate:no-transaction` runs statement by statement outside a
+transaction (for `CREATE INDEX CONCURRENTLY`); write such files to be
+re-runnable. The connection running migrations has `statement_timeout`
+disabled; set `Options.LockTimeout` to fail fast instead of queueing behind a
+busy table.
 
 ## Rules
 

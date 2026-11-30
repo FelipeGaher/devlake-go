@@ -3,6 +3,18 @@
 All notable changes to this module. Versions follow [semver](https://semver.org/):
 from v1.0.0 on, breaking API changes only happen in a new major version.
 
+## v1.3.0
+
+- New package `migrate`: applies numbered SQL migration files (usually an
+  `embed.FS`) to PostgreSQL exactly once each. Tracking table
+  (`schema_migrations` by default) with file name and SHA-256 checksum; one
+  transaction per file, stopping at the first error; a session advisory lock
+  so concurrent runs apply each file once; `-- migrate:no-transaction` files
+  run statement by statement for `CREATE INDEX CONCURRENTLY`; out-of-order
+  files are refused unless `AllowOutOfOrder`; an edited applied file only logs
+  a warning; `Baseline` records the files of an existing untracked schema as
+  applied on the first run instead of re-running them.
+
 ## v1.2.0
 
 - `pgxutil.PoolOptions.IdleInTxTimeout`: sets
