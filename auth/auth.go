@@ -9,6 +9,11 @@
 // "account" for every client, so it can't tell the apps apart; `azp` (the
 // client id that requested the token) is the claim that does.
 //
+// Token type: Keycloak stamps every token it signs with a typ claim. Access
+// tokens carry "Bearer"; ID tokens carry "ID" and are also RS256-signed with
+// the same iss and azp. A token whose typ is set to anything but "Bearer" is
+// refused, so an ID token can't stand in for an access token.
+//
 // Revocation: tokens are verified offline against the realm's signing keys,
 // so a user disabled in Keycloak keeps API access until their access token
 // expires (the realm's accessTokenLifespan).
@@ -88,6 +93,7 @@ type claims struct {
 	Name              string `json:"name"`
 	PreferredUsername string `json:"preferred_username"`
 	Azp               string `json:"azp"`
+	Typ               string `json:"typ"`
 	RealmAccess       struct {
 		Roles []string `json:"roles"`
 	} `json:"realm_access"`
@@ -157,6 +163,9 @@ func (v *Verifier) Verify(_ context.Context, token string) (Identity, error) {
 	}
 	if !v.azps[c.Azp] {
 		return Identity{}, fmt.Errorf("%w: token not issued to an allowed client (azp %q)", ErrInvalidToken, c.Azp)
+	}
+	if c.Typ != "" && !strings.EqualFold(c.Typ, "Bearer") {
+		return Identity{}, fmt.Errorf("%w: not an access token (typ %q)", ErrInvalidToken, c.Typ)
 	}
 	if c.Subject == "" {
 		return Identity{}, fmt.Errorf("%w: missing sub", ErrInvalidToken)

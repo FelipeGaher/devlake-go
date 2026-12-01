@@ -80,6 +80,7 @@ func TestVerify(t *testing.T) {
 	}{
 		{"valid", claims(nil)},
 		{"second allowed client", claims(func(c jwt.MapClaims) { c["azp"] = "app-loadtest" })},
+		{"access token typ", claims(func(c jwt.MapClaims) { c["typ"] = "Bearer" })},
 		{"expired 10s ago, within leeway", claims(func(c jwt.MapClaims) { c["exp"] = now.Add(-10 * time.Second).Unix() })},
 		{"issued 10s in the future (skewed clock)", claims(func(c jwt.MapClaims) {
 			c["iat"] = now.Add(10 * time.Second).Unix()
@@ -103,6 +104,8 @@ func TestVerify(t *testing.T) {
 		{"another app's client", jwt.SigningMethodRS256, claims(func(c jwt.MapClaims) { c["azp"] = "other-app-frontend" })},
 		{"no azp", jwt.SigningMethodRS256, claims(func(c jwt.MapClaims) { delete(c, "azp") })},
 		{"no sub", jwt.SigningMethodRS256, claims(func(c jwt.MapClaims) { delete(c, "sub") })},
+		{"ID token", jwt.SigningMethodRS256, claims(func(c jwt.MapClaims) { c["typ"] = "ID" })},
+		{"logout token", jwt.SigningMethodRS256, claims(func(c jwt.MapClaims) { c["typ"] = "Logout" })},
 		{"HS256 (alg confusion)", jwt.SigningMethodHS256, claims(nil)},
 	}
 	for _, tc := range bad {

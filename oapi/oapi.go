@@ -3,7 +3,13 @@
 //
 // Mount the validator at the root router so it sees the full request path
 // (e.g. /api/v1/...), not inside a chi sub-router whose mount prefix has been
-// stripped.
+// stripped. It runs before authentication, on every request, and reads the
+// request body to validate it, so mount a body cap (httpx.MaxBytes) and a
+// panic recoverer (chi's middleware.Recoverer) before it:
+//
+//	r.Use(chimw.Recoverer)
+//	r.Use(httpx.MaxBytes(httpx.DefaultMaxBodyBytes))
+//	r.Use(validator)
 package oapi
 
 import (

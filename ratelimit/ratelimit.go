@@ -9,6 +9,7 @@
 package ratelimit
 
 import (
+	"container/list"
 	"sync"
 	"time"
 
@@ -26,6 +27,7 @@ const (
 )
 
 type entry struct {
+	key      string
 	limiter  *rate.Limiter
 	lastSeen time.Time
 }
@@ -33,8 +35,13 @@ type entry struct {
 // Store is a set of independent token buckets, one per key, all sharing the
 // same rps/burst configuration.
 type Store struct {
-	mu         sync.Mutex
-	entries    map[string]*entry
+	mu sync.Mutex
+	// entries indexes lru by key. lru holds *entry values, most recently
+	// seen at the front, so evicting the least recently seen key is O(1):
+	// a flood of distinct keys must not turn every request into a scan of
+	// the whole map under the mutex.
+	entries    map[string]*list.Element
+	lru        *list.List
 	rps        rate.Limit
 	burst      int
 	maxEntries int
@@ -78,7 +85,8 @@ func PerMinute(n float64, burst int, opts ...Option) *Store {
 
 func newStore(rps float64, burst int, opts ...Option) *Store {
 	s := &Store{
-		entries:    make(map[string]*entry),
+		entries:    make(map[string]*list.Element),
+		lru:        list.New(),
 		rps:        rate.Limit(rps),
 		burst:      burst,
 		maxEntries: DefaultMaxEntries,
@@ -102,8 +110,9 @@ func (s *Store) prune() {
 	cutoff := s.now().Add(-idleAfter)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for k, e := range s.entries {
-		if e.lastSeen.Before(cutoff) {
+	for k, el := range s.entries {
+		if el.Value.(*entry).lastSeen.Before(cutoff) {
+			s.lru.Remove(el)
 			delete(s.entries, k)
 		}
 	}
@@ -114,32 +123,27 @@ func (s *Store) prune() {
 func (s *Store) Allow(key string) bool {
 	now := s.now()
 	s.mu.Lock()
-	e, ok := s.entries[key]
-	if !ok {
+	var e *entry
+	if el, ok := s.entries[key]; ok {
+		e = el.Value.(*entry)
+		s.lru.MoveToFront(el)
+	} else {
 		if len(s.entries) >= s.maxEntries {
 			s.evictLRULocked()
 		}
-		e = &entry{limiter: rate.NewLimiter(s.rps, s.burst)}
-		s.entries[key] = e
+		e = &entry{key: key, limiter: rate.NewLimiter(s.rps, s.burst)}
+		s.entries[key] = s.lru.PushFront(e)
 	}
 	e.lastSeen = now
 	s.mu.Unlock()
 	return e.limiter.AllowN(now, 1)
 }
 
-// evictLRULocked drops the least-recently-seen key. Caller holds s.mu. O(n),
-// but only runs when the map is already at its cap.
+// evictLRULocked drops the least-recently-seen key in O(1). Caller holds s.mu.
 func (s *Store) evictLRULocked() {
-	var oldestKey string
-	var oldest time.Time
-	found := false
-	for k, e := range s.entries {
-		if !found || e.lastSeen.Before(oldest) {
-			oldestKey, oldest, found = k, e.lastSeen, true
-		}
-	}
-	if found {
-		delete(s.entries, oldestKey)
+	if el := s.lru.Back(); el != nil {
+		s.lru.Remove(el)
+		delete(s.entries, el.Value.(*entry).key)
 	}
 }
 

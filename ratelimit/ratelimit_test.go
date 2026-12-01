@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"strconv"
 	"testing"
 	"time"
 )
@@ -84,5 +85,49 @@ func TestStore_PruneDropsIdleKeys(t *testing.T) {
 	}
 	if _, ok := s.entries["fresh"]; !ok {
 		t.Fatal("fresh key should survive prune")
+	}
+}
+
+func TestStore_EvictionFollowsRecentUse(t *testing.T) {
+	s := newStore(1, 10, WithMaxEntries(2))
+	s.Allow("a")
+	s.Allow("b")
+	s.Allow("a") // "a" is now the most recently seen
+	s.Allow("c") // full → "b" evicted, not "a"
+	if _, ok := s.entries["b"]; ok {
+		t.Fatal("expected least recently seen key \"b\" to be evicted")
+	}
+	for _, k := range []string{"a", "c"} {
+		if _, ok := s.entries[k]; !ok {
+			t.Fatalf("expected %q to be kept", k)
+		}
+	}
+	if s.lru.Len() != len(s.entries) {
+		t.Fatalf("lru has %d entries, map has %d", s.lru.Len(), len(s.entries))
+	}
+}
+
+func TestStore_PruneKeepsListInSync(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	s := newStore(1, 10, WithClock(func() time.Time { return now }))
+	s.Allow("idle")
+	now = now.Add(idleAfter + time.Second)
+	s.Allow("fresh")
+	s.prune()
+	if s.lru.Len() != 1 || len(s.entries) != 1 {
+		t.Fatalf("lru=%d map=%d, want 1 and 1", s.lru.Len(), len(s.entries))
+	}
+}
+
+// BenchmarkAllowNewKeyAtCap is the flood case: every request carries a key
+// the full store has never seen, so every call evicts.
+func BenchmarkAllowNewKeyAtCap(b *testing.B) {
+	s := newStore(1, 1)
+	for i := 0; i < DefaultMaxEntries; i++ {
+		s.Allow(strconv.Itoa(i))
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		s.Allow("new-" + strconv.Itoa(i))
 	}
 }

@@ -4,6 +4,9 @@ on:
   push:
     branches: [master]
   pull_request:
+  schedule:
+    # Weekly, so a newly published advisory fails govulncheck without a push.
+    - cron: "0 6 * * 1"
 
 jobs:
   test:
@@ -27,9 +30,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          # Newest 1.26 patch release: the stdlib gets security fixes
+          # that a pinned version would miss.
+          go-version: "1.26.x"
+          check-latest: true
       - name: gofmt
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go build ./...
       - run: go vet ./...
       - run: go test -race ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

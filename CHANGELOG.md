@@ -3,6 +3,47 @@
 All notable changes to this module. Versions follow [semver](https://semver.org/):
 from v1.0.0 on, breaking API changes only happen in a new major version.
 
+## v1.5.0
+
+Security release. Upgrade every consumer.
+
+### Security
+
+- `webpush`: `Send` only delivers to known browser push services (FCM,
+  Mozilla, Apple, WNS) over https on the default port, never follows a
+  redirect, and gives up after `SendTimeout` (10s). Before, a client could
+  register any URL as its subscription endpoint, such as an internal service
+  or the cloud metadata address, and the server would POST to it (SSRF).
+  New `AllowedEndpoint` lets apps refuse such endpoints when a subscription
+  is saved.
+- `ratelimit`: evicting the least recently seen key when a `Store` is full is
+  now O(1). Before, every new key at the cap scanned all 50,000 entries while
+  holding the store's mutex (about 0.7ms per request), so a flood of distinct
+  keys, such as IPv6 addresses or spoofed `X-Forwarded-For` values, could
+  stall all traffic.
+- `httpx`: new `TrustedRealIP` middleware, which sets `RemoteAddr` from
+  `X-Forwarded-For` only when the peer is a trusted proxy, plus `RemoteIP`,
+  `AccessLogWith(ClientIPFunc)` and `IPv6Prefix64` (rate-limit IPv6 clients
+  per /64). `ClientIP`, `IPRateLimit` and `AccessLog` are deprecated: they
+  trust `X-Forwarded-For` from any peer, so a client reaching the backend
+  directly picks its own rate-limit bucket and logged IP.
+- `auth`: a token whose `typ` claim is set to anything but `Bearer` is
+  rejected, so a Keycloak ID token (`typ: ID`) no longer passes as an access
+  token.
+- Dependencies upgraded past known advisories, most importantly kin-openapi
+  0.139.0 → 0.153.0. That version fixes unauthenticated panics and a
+  stack-overflow crash in request validation, which `oapi.Validator` runs on
+  every request. Also chi 5.5.0, goldmark 1.8.7, golang-jwt 5.4.0, keyfunc
+  3.9.2, pgx 5.13.0 and current golang.org/x modules.
+
+### Changed
+
+- Requires Go 1.26 (`go 1.26.0`). Go 1.25 is out of support and has
+  standard-library vulnerabilities with no 1.25.x fix; build with the latest
+  1.26 patch release.
+- `oapi` docs: mount `httpx.MaxBytes` and a panic recoverer before
+  `Validator`.
+
 ## v1.4.0
 
 - New package `tz`: `Valid` checks a user-supplied IANA zone name (non-empty,
