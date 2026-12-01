@@ -1,13 +1,23 @@
 // Package webpush sends Web Push notifications (VAPID) to a batch of browser
 // subscriptions, with delivery settings that hold up on real Android devices,
 // and logs one accesslog line per attempt.
+//
+// A subscription endpoint is a URL the browser hands to the app, so it is
+// user-supplied: whoever calls the subscribe endpoint can send any URL. The
+// server, not the browser, later POSTs to it. Send therefore only contacts
+// endpoints on known browser push services (AllowedEndpoint), never follows
+// redirects, and gives up on a slow endpoint after SendTimeout. Apps should
+// also check AllowedEndpoint when a subscription is saved, so a bad one is
+// refused with a 400 instead of being stored and silently skipped.
 package webpush
 
 import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strings"
 	"time"
 
 	wp "github.com/SherClockHolmes/webpush-go"
@@ -18,6 +28,61 @@ import (
 // TTLSeconds is how long the push service keeps an undelivered message. With
 // a short TTL a message deferred by Android Doze silently expires.
 const TTLSeconds = 3600
+
+// SendTimeout bounds one delivery attempt (connect, request and response), so
+// an endpoint that never answers can't stall the rest of the fan-out.
+const SendTimeout = 10 * time.Second
+
+// pushHosts are the push services real browsers subscribe through. An entry
+// starting with "." matches any subdomain; any other entry must match exactly.
+var pushHosts = []string{
+	"fcm.googleapis.com",                // Chrome, Edge, Opera, Samsung Internet (FCM)
+	"updates.push.services.mozilla.com", // Firefox
+	".push.apple.com",                   // Safari (web.push.apple.com)
+	".notify.windows.com",               // legacy Edge / Windows (WNS)
+}
+
+// AllowedEndpoint reports whether endpoint is an https URL on a known browser
+// push service, with no credentials and the default port. Anything else
+// (an internal hostname, an IP literal such as the cloud metadata address
+// 169.254.169.254, plain http) is refused: delivering to it would let a
+// client make the server send requests to a target of its choosing (SSRF).
+func AllowedEndpoint(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	for _, h := range pushHosts {
+		if strings.HasPrefix(h, ".") {
+			if strings.HasSuffix(host, h) && len(host) > len(h) {
+				return true
+			}
+		} else if host == h {
+			return true
+		}
+	}
+	return false
+}
+
+// httpClient delivers every push. It never follows redirects: a push service
+// has no reason to redirect, and following one could lead off the allowed
+// hosts. A var so tests can substitute a fake.
+var httpClient wp.HTTPClient = &http.Client{
+	Timeout: SendTimeout,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
 
 // VAPIDConfig signs messages. Callers should only send when Enabled.
 type VAPIDConfig struct {
@@ -49,13 +114,23 @@ type GoneFunc func(ctx context.Context, endpoint string) error
 // though the push service answers 201. A 404/410 response calls onGone
 // (may be nil). userID is only used for logging. Errors are logged, not
 // returned: one bad subscription must not stop the rest of the fan-out.
+//
+// A subscription whose endpoint fails AllowedEndpoint is skipped (logged,
+// never contacted, onGone not called), and each attempt is bounded by
+// SendTimeout.
 func Send(ctx context.Context, vapid VAPIDConfig, userID int64, subs []Subscription, payload []byte, onGone GoneFunc) {
 	for _, sub := range subs {
+		if !AllowedEndpoint(sub.Endpoint) {
+			slog.WarnContext(ctx, "webpush: skipped subscription on a non-push-service endpoint",
+				"user_id", userID, "endpoint_host", EndpointHost(sub.Endpoint))
+			continue
+		}
 		start := time.Now()
 		resp, err := wp.SendNotificationWithContext(ctx, payload, &wp.Subscription{
 			Endpoint: sub.Endpoint,
 			Keys:     wp.Keys{P256dh: sub.P256dh, Auth: sub.Auth},
 		}, &wp.Options{
+			HTTPClient:      httpClient,
 			Subscriber:      vapid.Subject,
 			VAPIDPublicKey:  vapid.PublicKey,
 			VAPIDPrivateKey: vapid.PrivateKey,

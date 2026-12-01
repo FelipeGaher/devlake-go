@@ -74,3 +74,69 @@ func TrustedProxyClientIP(trustedCIDRs []string) (ClientIPFunc, error) {
 		return peer
 	}, nil
 }
+
+// RemoteIP returns the IP part of r.RemoteAddr: the direct peer, or, behind
+// TrustedRealIP, the client address a trusted proxy reported. Unlike
+// ClientIP it never reads a request header itself, so a client can't choose
+// its value.
+func RemoteIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// TrustedRealIP returns middleware that sets r.RemoteAddr to the client
+// address computed by TrustedProxyClientIP(trustedCIDRs): X-Forwarded-For is
+// believed only when the direct peer is a trusted proxy. Mount it first, before
+// AccessLogWith(RemoteIP) and any rate limiter keyed on RemoteIP, so
+// everything downstream sees the real client.
+//
+// Unlike chi's middleware.RealIP, which believes X-Forwarded-For and
+// X-Real-IP from anyone, a client connecting directly keeps its own address.
+// When a proxy did name a client, RemoteAddr becomes that bare IP (no port),
+// as with chi's RealIP; read it with RemoteIP.
+func TrustedRealIP(trustedCIDRs []string) (func(http.Handler) http.Handler, error) {
+	clientIP, err := TrustedProxyClientIP(trustedCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Rewrite only when a trusted proxy named someone else, keeping the
+			// original host:port otherwise; work on a copy rather than mutating
+			// the caller's request.
+			if ip := clientIP(r); ip != RemoteIP(r) {
+				r = r.WithContext(r.Context())
+				r.RemoteAddr = ip
+			}
+			next.ServeHTTP(w, r)
+		})
+	}, nil
+}
+
+// IPv6Prefix64 wraps fn so that an IPv6 address becomes its /64 network
+// (e.g. "2001:db8:1:2::/64"); IPv4 addresses and IPv4-mapped IPv6 addresses
+// come back as plain IPv4, and anything unparseable is returned unchanged.
+// Use it for rate-limit keys: a single subscriber usually controls a whole
+// /64 (2^64 addresses), so keying on the full IPv6 address lets one client
+// rotate through unlimited buckets.
+func IPv6Prefix64(fn ClientIPFunc) ClientIPFunc {
+	return func(r *http.Request) string {
+		ip := fn(r)
+		addr, err := netip.ParseAddr(ip)
+		if err != nil {
+			return ip
+		}
+		addr = addr.Unmap()
+		if addr.Is4() {
+			return addr.String()
+		}
+		p, err := addr.WithZone("").Prefix(64)
+		if err != nil {
+			return ip
+		}
+		return p.String()
+	}
+}
