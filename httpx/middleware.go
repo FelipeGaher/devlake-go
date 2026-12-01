@@ -140,8 +140,8 @@ func AccessLog(next http.Handler) http.Handler {
 
 // AccessLogWith is AccessLog with the client IP taken from clientIP, e.g.
 // RemoteIP after TrustedRealIP, or a func from TrustedProxyClientIP. Mount it
-// early (right after chi's RequestID) so it wraps every layer; the user id
-// comes from SetLogUserID.
+// early, right after chi's RequestID and TrustedRealIP, so it wraps every
+// other layer; the user id comes from SetLogUserID.
 func AccessLogWith(clientIP ClientIPFunc) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return accessLog(next, clientIP)

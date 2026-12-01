@@ -8,7 +8,7 @@
 // endpoints on known browser push services (AllowedEndpoint), never follows
 // redirects, and gives up on a slow endpoint after SendTimeout. Apps should
 // also check AllowedEndpoint when a subscription is saved, so a bad one is
-// refused with a 400 instead of being stored and silently skipped.
+// refused with a client error instead of being stored and silently skipped.
 package webpush
 
 import (
