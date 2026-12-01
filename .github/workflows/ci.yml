@@ -27,7 +27,7 @@ jobs:
       # migrate's integration tests; skipped when unset.
       MIGRATE_TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with:
           # Newest 1.26 patch release: the stdlib gets security fixes
