@@ -3,6 +3,14 @@
 All notable changes to this module. Versions follow [semver](https://semver.org/):
 from v1.0.0 on, breaking API changes only happen in a new major version.
 
+## v1.4.0
+
+- New package `tz`: `Valid` checks a user-supplied IANA zone name (non-empty,
+  at most 64 bytes, not `"Local"`, loadable); `Location` resolves one with a
+  UTC fallback and never returns `time.Local`.
+- `pgxutil.CheckViolationConstraint` (and `CheckViolationCode`): the name of
+  the CHECK constraint a write violated (SQLSTATE 23514).
+
 ## v1.3.0
 
 - New package `migrate`: applies numbered SQL migration files (usually an
