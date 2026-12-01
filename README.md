@@ -20,7 +20,8 @@ go get github.com/FelipeGaher/devlake-go@latest
 | `ratelimit` | In-memory per-key token buckets with idle pruning and a size cap. |
 | `oapi` | OpenAPI request-validation middleware (kin-openapi) + `Lint` for a CI spec check. |
 | `sqid` | Opaque Sqids encoding of int64 database ids for the API surface. |
-| `pgxutil` | pgx pool `Connect` (optional per-connection `statement_timeout`), `DBTX`, `WithTx`, unique-violation helpers. |
+| `pgxutil` | pgx pool `Connect` (optional per-connection `statement_timeout`), `DBTX`, `WithTx`, unique- and check-violation helpers. |
+| `tz` | Validates user-supplied IANA zone names (`Valid` rejects `"Local"`, which `time.LoadLocation` accepts and PostgreSQL doesn't) and resolves them with a UTC fallback (`Location`). |
 | `migrate` | Applies embedded, numbered SQL migration files once each: tracking table with checksums, one transaction per file, stop on first error, advisory lock against concurrent runs, `-- migrate:no-transaction` files, one-time baseline of an untracked schema. |
 | `webpush` | Batch Web Push send with Urgency High + 1h TTL, dead-subscription callback, access logging. |
 | `mdsafety` | Write-time validation that Markdown sticks to a safe subset (no raw HTML, https/mailto links, https images, bounded nesting). |

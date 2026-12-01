@@ -23,6 +23,19 @@ func TestUniqueViolationConstraint(t *testing.T) {
 	}
 }
 
+func TestCheckViolationConstraint(t *testing.T) {
+	cv := &pgconn.PgError{Code: "23514", ConstraintName: "users_timezone_valid"}
+	if name, ok := CheckViolationConstraint(fmt.Errorf("update: %w", cv)); !ok || name != "users_timezone_valid" {
+		t.Errorf("wrapped check violation: %q %v", name, ok)
+	}
+	if _, ok := CheckViolationConstraint(&pgconn.PgError{Code: "23505"}); ok {
+		t.Error("unique violation reported as check violation")
+	}
+	if _, ok := CheckViolationConstraint(errors.New("plain")); ok {
+		t.Error("non-pg error reported as check violation")
+	}
+}
+
 func TestPick(t *testing.T) {
 	if pick(int32(0), 20) != 20 || pick(int32(5), 20) != 5 {
 		t.Error("pick")

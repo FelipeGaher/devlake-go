@@ -142,3 +142,17 @@ func UniqueViolationConstraint(err error) (name string, ok bool) {
 	}
 	return "", false
 }
+
+// CheckViolationCode is Postgres' SQLSTATE for check_violation.
+const CheckViolationCode = "23514"
+
+// CheckViolationConstraint reports the name of the CHECK constraint a write
+// violated, so callers can map a database-side rule to a specific validation
+// error instead of a 500.
+func CheckViolationConstraint(err error) (name string, ok bool) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == CheckViolationCode {
+		return pgErr.ConstraintName, true
+	}
+	return "", false
+}
